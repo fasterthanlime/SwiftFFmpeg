@@ -50,7 +50,7 @@ rm -rf $LIB_XCFRAMEWORK
 #   -create-xcframework \
 #   -framework $LIB_FRAMEWORK \
 #   -output $LIB_XCFRAMEWORK
-# 
+#
 # error: unable to find any specific architecture information in the binary at xxx
 
 mkdir -p $LIB_XCFRAMEWORK/macos-x86_64

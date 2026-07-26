@@ -3,15 +3,47 @@
 //  SwiftFFmpeg
 //
 //  Created by sunlubo on 2018/7/25.
+//  Modified by the Continuum project: owned interrupt state and idempotent I/O teardown.
 //
 
 import CFFmpeg
+import Synchronization
 
 /// Callback for checking whether to abort blocking functions.
 /// `AVError.exit` is returned in this case by the interrupted function.
 /// During blocking operations, callback is called with opaque as parameter.
 /// If the callback returns 1, the blocking operation will be aborted.
 public typealias AVIOInterruptCallback = AVIOInterruptCB
+
+let continuumAVIOInterruptCallback:
+  @convention(c) (UnsafeMutableRawPointer?) -> Int32 = { opaque in
+    guard let opaque else { return 0 }
+    let box = Unmanaged<AVIOInterruptHandlerBox>.fromOpaque(opaque).takeUnretainedValue()
+    return box.handler() ? 1 : 0
+  }
+
+final class AVIOInterruptHandlerBox: Sendable {
+  let handler: @Sendable () -> Bool
+
+  init(_ handler: @escaping @Sendable () -> Bool) {
+    self.handler = handler
+  }
+}
+
+/// A thread-safe cancellation flag suitable for FFmpeg's interruption callback.
+public final class AVIOInterruptToken: Sendable {
+  private let interrupted = Mutex(false)
+
+  public init() {}
+
+  public var isInterrupted: Bool {
+    interrupted.withLock { $0 }
+  }
+
+  public func interrupt() {
+    interrupted.withLock { $0 = true }
+  }
+}
 
 // MARK: - AVIOContext
 
@@ -141,6 +173,9 @@ public final class AVIOContext {
   }
 
   deinit {
+    if isOpen {
+      close()
+    }
     if owned {
       av_free(native.pointee.buffer)
       avio_context_free(&native)
@@ -306,7 +341,8 @@ public final class AVIOContext {
   ///
   /// The internal buffer is automatically flushed before closing the resource.
   public func close() {
-    avio_close(native)
+    guard isOpen, native != nil else { return }
+    avio_closep(&native)
     isOpen = false
   }
 

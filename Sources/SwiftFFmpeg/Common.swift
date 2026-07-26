@@ -43,6 +43,91 @@ extension AVMediaType: CustomStringConvertible {
 
 public enum FFmpeg {
 
+  /// Runtime identity for one linked FFmpeg library.
+  public struct LibraryRuntimeInfo: Equatable, Sendable {
+    public let name: String
+    public let version: UInt32
+    public let configuration: String
+    public let license: String
+
+    public var majorVersion: UInt32 { version >> 16 }
+    public var minorVersion: UInt32 { (version >> 8) & 0xff }
+    public var microVersion: UInt32 { version & 0xff }
+
+    public var semanticVersion: String {
+      "\(majorVersion).\(minorVersion).\(microVersion)"
+    }
+  }
+
+  /// Runtime identity of every FFmpeg library linked into this process.
+  public struct RuntimeInfo: Equatable, Sendable {
+    public let versionInfo: String
+    public let libraries: [LibraryRuntimeInfo]
+
+    public subscript(library name: String) -> LibraryRuntimeInfo? {
+      libraries.first { $0.name == name }
+    }
+  }
+
+  /// Queries the libraries actually linked into the current process.
+  public static var runtimeInfo: RuntimeInfo {
+    RuntimeInfo(
+      versionInfo: String(cString: av_version_info()),
+      libraries: [
+        libraryInfo(
+          name: "avutil",
+          version: avutil_version(),
+          configuration: avutil_configuration(),
+          license: avutil_license()
+        ),
+        libraryInfo(
+          name: "avcodec",
+          version: avcodec_version(),
+          configuration: avcodec_configuration(),
+          license: avcodec_license()
+        ),
+        libraryInfo(
+          name: "avformat",
+          version: avformat_version(),
+          configuration: avformat_configuration(),
+          license: avformat_license()
+        ),
+        libraryInfo(
+          name: "avfilter",
+          version: avfilter_version(),
+          configuration: avfilter_configuration(),
+          license: avfilter_license()
+        ),
+        libraryInfo(
+          name: "swresample",
+          version: swresample_version(),
+          configuration: swresample_configuration(),
+          license: swresample_license()
+        ),
+        libraryInfo(
+          name: "swscale",
+          version: swscale_version(),
+          configuration: swscale_configuration(),
+          license: swscale_license()
+        ),
+      ]
+    )
+  }
+
+  private static func libraryInfo(
+    name: String,
+    version: UInt32,
+    configuration: UnsafePointer<CChar>,
+    license: UnsafePointer<CChar>
+  ) -> LibraryRuntimeInfo {
+    LibraryRuntimeInfo(
+      name: name,
+      version: version,
+      configuration: String(cString: configuration),
+      license: String(cString: license)
+    )
+  }
+
   /// Do global initialization of network libraries.
   /// This is optional, and not recommended anymore.
   ///

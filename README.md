@@ -6,11 +6,16 @@ A Swift wrapper for the FFmpeg API.
 
 ## Installation
 
-You should install [FFmpeg](http://ffmpeg.org/) (Requires FFmpeg 7.1 or higher) before use this library, on macOS, you can:
+This Continuum-owned fork consumes the pinned `CFFmpeg.xcframework` generated
+from FFmpeg 8.1.2 source. It deliberately does not discover Homebrew, pkg-config,
+or another host FFmpeg installation.
 
 ```bash
-brew install ffmpeg
+just ffmpeg-sdk
 ```
+
+The source URL, checksums, patch, build configuration, LGPL notices, and
+artifact hashes are owned by the Continuum repository tooling.
 
 ### Swift Package Manager
 

@@ -9,6 +9,31 @@ import CFFmpeg
 
 typealias CAVCodecParameters = CFFmpeg.AVCodecParameters
 
+/// A copy of an FFmpeg display matrix attached to an encoded video stream.
+public struct AVDisplayMatrix: Equatable, Sendable {
+  public let values: [Int32]
+
+  init?(sideData: UnsafePointer<CFFmpeg.AVPacketSideData>) {
+    let byteCount = MemoryLayout<Int32>.size * 9
+    guard sideData.pointee.size >= byteCount, let data = sideData.pointee.data else {
+      return nil
+    }
+    var values = [Int32](repeating: 0, count: 9)
+    values.withUnsafeMutableBytes { destination in
+      destination.copyBytes(from: UnsafeRawBufferPointer(start: data, count: byteCount))
+    }
+    self.values = values
+  }
+
+  /// Counter-clockwise display rotation in degrees, or `nil` for a singular matrix.
+  public var rotationDegrees: Double? {
+    let rotation = values.withUnsafeBufferPointer { values in
+      av_display_rotation_get(values.baseAddress)
+    }
+    return rotation.isFinite ? rotation : nil
+  }
+}
+
 /// This class describes the properties of an encoded stream.
 public final class AVCodecParameters {
   var native: UnsafeMutablePointer<CAVCodecParameters>!
@@ -46,6 +71,20 @@ public final class AVCodecParameters {
   public var codecTag: UInt32 {
     get { native.pointee.codec_tag }
     set { native.pointee.codec_tag = newValue }
+  }
+
+  /// Display transform carried as codec-level packet side data.
+  public var displayMatrix: AVDisplayMatrix? {
+    guard
+      let sideData = av_packet_side_data_get(
+        native.pointee.coded_side_data,
+        native.pointee.nb_coded_side_data,
+        AV_PKT_DATA_DISPLAYMATRIX
+      )
+    else {
+      return nil
+    }
+    return AVDisplayMatrix(sideData: sideData)
   }
 
   /// Extra binary data needed for initializing the decoder, codec-dependent.

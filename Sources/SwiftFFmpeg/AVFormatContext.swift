@@ -3,6 +3,7 @@
 //  SwiftFFmpeg
 //
 //  Created by sunlubo on 2018/6/29.
+//  Modified by the Continuum project: explicit context ownership and safe interruption.
 //
 
 import CFFmpeg
@@ -13,8 +14,17 @@ typealias CAVFormatContext = CFFmpeg.AVFormatContext
 
 /// Format I/O context.
 public final class AVFormatContext {
+  public enum Ownership: Equatable, Sendable {
+    case allocated
+    case input
+    case output
+    case closed
+  }
+
   var native: UnsafeMutablePointer<CAVFormatContext>!
   var ioContext: AVIOContext?
+  private var interruptHandlerBox: AVIOInterruptHandlerBox?
+  public private(set) var ownership: Ownership = .allocated
 
   /// Create an `AVFormatContext`.
   public init() {
@@ -37,6 +47,7 @@ public final class AVFormatContext {
     defer { av_dict_free(&pm) }
 
     try throwIfFail(avformat_open_input(&native, url, format?.native, &pm))
+    ownership = .input
 
     dumpUnrecognizedOptions(pm)
   }
@@ -55,10 +66,39 @@ public final class AVFormatContext {
   ) throws {
     try throwIfFail(
       avformat_alloc_output_context2(&native, format?.native, formatName, filename))
+    ownership = .output
   }
 
   deinit {
-    avformat_close_input(&native)
+    close()
+  }
+
+  /// Releases the native format context according to how it was created.
+  ///
+  /// Input contexts must be closed with `avformat_close_input`; allocated and output
+  /// contexts must be freed with `avformat_free_context`. Output I/O belongs to the
+  /// caller, so this also closes the `AVIOContext` installed by `openOutput(url:flags:)`.
+  /// Calling this method more than once is harmless.
+  public func close() {
+    guard native != nil else {
+      ownership = .closed
+      interruptHandlerBox = nil
+      return
+    }
+    switch ownership {
+    case .input:
+      avformat_close_input(&native)
+    case .allocated, .output:
+      ioContext?.close()
+      ioContext = nil
+      native.pointee.pb = nil
+      avformat_free_context(native)
+      native = nil
+    case .closed:
+      break
+    }
+    interruptHandlerBox = nil
+    ownership = .closed
   }
 
   /// Input or output URL.
@@ -185,8 +225,31 @@ public final class AVFormatContext {
   /// - muxing: Set by the user before `writeHeader(options:)` (mainly useful for `AVOutputFormat.Flag.noFile` formats).
   ///   The callback should also be passed to `avio_open2()` if it's used to open the file.
   public var interruptCallback: AVIOInterruptCallback {
-    get { native.pointee.interrupt_callback }
-    set { native.pointee.interrupt_callback = newValue }
+    native.pointee.interrupt_callback
+  }
+
+  /// Installs a safely retained, concurrency-safe interruption callback.
+  ///
+  /// FFmpeg may call the handler from a blocking I/O thread. The closure therefore must
+  /// be `Sendable`, must return promptly, and must not call back into this format context.
+  public func setInterruptHandler(_ handler: @escaping @Sendable () -> Bool) {
+    let box = AVIOInterruptHandlerBox(handler)
+    interruptHandlerBox = box
+    native.pointee.interrupt_callback = AVIOInterruptCB(
+      callback: continuumAVIOInterruptCallback,
+      opaque: Unmanaged.passUnretained(box).toOpaque()
+    )
+  }
+
+  /// Installs a handler backed by an explicit cancellation token.
+  public func setInterruptToken(_ token: AVIOInterruptToken) {
+    setInterruptHandler { token.isInterrupted }
+  }
+
+  /// Removes the interruption callback and releases its captured state.
+  public func clearInterruptHandler() {
+    native.pointee.interrupt_callback = AVIOInterruptCB(callback: nil, opaque: nil)
+    interruptHandlerBox = nil
   }
 
   /// Print detailed information about the input or output format, such as duration, bitrate, tracks,
@@ -331,6 +394,7 @@ extension AVFormatContext {
     defer { av_dict_free(&pm) }
 
     try throwIfFail(avformat_open_input(&native, url, format?.native, &pm))
+    ownership = .input
 
     dumpUnrecognizedOptions(pm)
   }
@@ -505,7 +569,7 @@ extension AVFormatContext {
   ///   - flags: flags which control how the resource indicated by url is to be opened
   /// - Throws: AVError
   public func openOutput(url: String, flags: AVIOContext.Flag) throws {
-    pb = try AVIOContext(url: url, flags: flags)
+    pb = try AVIOContext(url: url, flags: flags, interruptCallback: interruptCallback)
   }
 
   /// Add a new stream to a media file.

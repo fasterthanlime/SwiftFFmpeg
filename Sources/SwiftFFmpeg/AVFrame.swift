@@ -3,6 +3,7 @@
 //  SwiftFFmpeg
 //
 //  Created by sunlubo on 2018/6/29.
+//  Modified by the Continuum project: bounds-correct audio and video plane access.
 //
 
 import CFFmpeg
@@ -98,10 +99,33 @@ public final class AVFrame {
   ///   `extendedData` must be used in order to access all channels.
   public var extendedData: UnsafeMutableBufferPointer<UnsafeMutablePointer<UInt8>?> {
     get {
-      let count = pixelFormat != .none ? 4 : channelLayout.channelCount
+      let count = width > 0 || height > 0
+        ? AVConstant.dataPointersNumber
+        : max(1, channelLayout.channelCount)
       return UnsafeMutableBufferPointer(start: native.pointee.extended_data, count: count)
     }
     set { native.pointee.extended_data = newValue.baseAddress }
+  }
+
+  /// Video planes available through the fixed-size `AVFrame.data` array.
+  public var videoDataPlanes: UnsafeMutableBufferPointer<UnsafeMutablePointer<UInt8>?> {
+    precondition(width > 0 || height > 0, "videoDataPlanes requires a video frame")
+    return withUnsafeMutableBytes(of: &native.pointee.data) { ptr in
+      ptr.bindMemory(to: UnsafeMutablePointer<UInt8>?.self)
+    }
+  }
+
+  /// Every audio plane/channel available through `AVFrame.extended_data`.
+  ///
+  /// Planar audio may have more channels than fit in `AVFrame.data`; callers must use
+  /// this accessor instead of assuming the fixed data-pointer count.
+  public var audioExtendedData: UnsafeMutableBufferPointer<UnsafeMutablePointer<UInt8>?> {
+    precondition(width == 0 && height == 0, "audioExtendedData requires an audio frame")
+    precondition(channelLayout.channelCount > 0, "audioExtendedData requires a channel layout")
+    return UnsafeMutableBufferPointer(
+      start: native.pointee.extended_data,
+      count: channelLayout.channelCount
+    )
   }
 
   /// Presentation timestamp in timebase units (time when frame should be shown to user).

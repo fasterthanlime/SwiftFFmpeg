@@ -3,6 +3,7 @@
 //  Tests
 //
 //  Created by sunlubo on 2019/1/25.
+//  Modified by the Continuum project: multichannel extended-plane coverage.
 //
 
 import XCTest
@@ -111,5 +112,18 @@ final class AVFrameTests: XCTestCase {
     XCTAssertNotNil(f2.buffer[0])
     XCTAssertFalse(f1.isWritable)
     XCTAssertFalse(f2.isWritable)
+  }
+
+  func testPlanarSurroundAudioExposesEveryExtendedPlane() throws {
+    let frame = AVFrame()
+    frame.sampleFormat = .floatPlanar
+    frame.sampleRate = 48_000
+    frame.channelLayout = .default(for: 6)
+    frame.sampleCount = 32
+    try frame.allocBuffer()
+
+    XCTAssertEqual(frame.audioExtendedData.count, 6)
+    XCTAssertEqual(frame.extendedData.count, 6)
+    XCTAssertTrue(frame.audioExtendedData.allSatisfy { $0 != nil })
   }
 }

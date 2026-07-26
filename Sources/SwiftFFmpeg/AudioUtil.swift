@@ -85,7 +85,7 @@ extension AVChannelLayout {
   public init?(name: String) {
     var cl = AVChannelLayout()
     let r = av_channel_layout_from_string(&cl, name)
-    guard r != 0 else {
+    guard r == 0 else {
       return nil
     }
     self = cl

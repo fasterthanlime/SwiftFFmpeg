@@ -148,4 +148,9 @@ public final class AVStream {
   public var mediaType: AVMediaType {
     codecParameters.mediaType
   }
+
+  /// Display transform attached to this stream, if the container provides one.
+  public var displayMatrix: AVDisplayMatrix? {
+    codecParameters.displayMatrix
+  }
 }

@@ -17,15 +17,13 @@ just ffmpeg-sdk
 The source URL, checksums, patch, build configuration, LGPL notices, and
 artifact hashes are owned by the Continuum repository tooling.
 
-### Swift Package Manager
+### Maintained source fork
 
-SwiftFFmpeg primarily uses [SwiftPM](https://swift.org/package-manager/) as its build tool, so we recommend using that as well. If you want to depend on SwiftFFmpeg in your own project, it's as simple as adding a `dependencies` clause to your `Package.swift`:
-
-```swift
-dependencies: [
-    .package(url: "https://github.com/sunlubo/SwiftFFmpeg.git", from: "1.0.0")
-]
-```
+Continuum's source changes are published on the
+[`continuum` branch](https://github.com/fasterthanlime/SwiftFFmpeg/tree/continuum)
+of the owned fork. That branch intentionally does not distribute a prebuilt
+FFmpeg binary. Continuum vendors the source and supplies its reproducibly built
+`CFFmpeg.xcframework` at build time.
 
 ## Documentation
 
